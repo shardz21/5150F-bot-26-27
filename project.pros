@@ -1,7 +1,7 @@
 {
   "py/object": "pros.conductor.project.Project",
   "py/state": {
-    "project_name": "4 meows",
+    "project_name": "right meows",
     "target": "v5",
     "templates": {
       "kernel": {
@@ -592,9 +592,9 @@
       }
     },
     "upload_options": {
-      "description": "4 motor",
+      "description": "right side auto",
       "icon": "pizza",
-      "slot": 4
+      "slot": 2
     },
     "use_early_access": false
   }
