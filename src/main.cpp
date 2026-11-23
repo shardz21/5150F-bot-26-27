@@ -200,8 +200,10 @@ public:
 		// :)
 	}
 
-	void turn_with_pid(Quantity<Degrees, double> heading) {
+	void turn_with_pid(Quantity<Degrees, double> heading, uint32_t turn_timeout = 1000) {
 		auto target_heaidng = heading;
+
+		uint32_t start_time = pros::millis();
 
 		turn_pid.reset();
 		turn_settler.reset();
@@ -213,6 +215,10 @@ public:
 			
 			chassis.turn_voltage(voltage);
 
+			if (pros::millis() - start_time >= turn_timeout) {
+				break;
+			}
+
 			pros::delay(20);
 		}
 		chassis.brake();
@@ -222,28 +228,28 @@ public:
 		turn_with_pid(degrees(heading));
 	}
 
-	void turn_to_point(dlib::Vector2d point,bool reverse=false) {
+	void turn_to_point(dlib::Vector2d point,bool reverse=false, uint32_t turn_timeout = 1000) {
 		auto angle = odom.angle_to(point,reverse);
-		turn_with_pid(angle);
+		turn_with_pid(angle, turn_timeout);
 	}
 
 	void turn_to_point(double x, double y, bool reverse=false) {
 		turn_to_point({inches(x), inches(y)},reverse);
 	}
 
-	void move_to_point(dlib::Vector2d point, bool reverse=false, double max_voltage = 12000) {
-		turn_to_point(point,reverse);
+	void move_to_point(dlib::Vector2d point, bool reverse=false, uint32_t turn_timeout = 1000, uint32_t move_timeout = 3000, double max_voltage = 12000) {
+		turn_to_point(point,reverse, turn_timeout);
 
 		auto displacement = odom.displacement_to(point,reverse);
 		// move_with_pid(displacement,max_voltage);
-		move_with_ffwd(displacement.in(inches),max_voltage);
+		move_with_ffwd(displacement.in(inches),max_voltage, move_timeout);
 	}
 
-	void move_to_point(double x, double y, bool reverse=false,double max_voltage = 12000) {
-		move_to_point({inches(x), inches(y)},reverse,max_voltage);
+	void move_to_point(double x, double y, bool reverse=false,  uint32_t turn_timeout = 1000, uint32_t move_timeout = 3000, double max_voltage = 12000) {
+		move_to_point({inches(x), inches(y)}, reverse, turn_timeout, move_timeout, max_voltage);
 	}
 
-	void move_with_ffwd(double displacement, double max_velocity = 12000){
+	void move_with_ffwd(double displacement, double max_velocity = 12000, uint32_t move_timeout = 3000) {
 		auto start_displacement = chassis.forward_motor_displacement();
 		dlib::TrapezoidProfile<Meters> profile = dlib::TrapezoidProfile<Meters>::from_constraints(
 			inches(displacement),
@@ -293,6 +299,10 @@ public:
 			std::cout << elapsed_time << "," << setpoint.velocity.in(au::meters_per_second)<< "," << chassis.forward_motor_velocity().in(au::meters_per_second) << "\n";
 
 			chassis.move_voltage(ff_voltage + pid_voltage);
+
+			if (pros::millis() - start_time >= move_timeout) {
+				break;
+			}
 			
 			pros::delay(10);
 		}
@@ -1041,8 +1051,8 @@ void autonomous() {
 
 	// onePinAuto();
 	// pidTester();
-	// leftSideAuto();
-	rightSideAuto();
+	leftSideAuto();
+	// rightSideAuto();
 
 	dlib::Pose2d pose = robot.odom.get_position();
 	pros::lcd::print(0,"x: %f", pose.x.in(inches));
