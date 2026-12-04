@@ -1,7 +1,7 @@
 {
   "py/object": "pros.conductor.project.Project",
   "py/state": {
-    "project_name": "left meows",
+    "project_name": "skilled meows",
     "target": "v5",
     "templates": {
       "kernel": {
@@ -592,9 +592,9 @@
       }
     },
     "upload_options": {
-      "description": "left side auto",
+      "description": "skills",
       "icon": "pizza",
-      "slot": 1
+      "slot": 3
     },
     "use_early_access": false
   }
