@@ -37,9 +37,11 @@ pros::Controller master(pros::E_CONTROLLER_MASTER);
 
 // DRIVETRAIN
 pros::Motor leftFrontDrive(-11,pros::v5::MotorGears::blue);
+pros::Motor leftMiddleDrive(-12,pros::v5::MotorGears::blue);
 pros::Motor leftBackDrive(-14, pros::v5::MotorGears::blue);
 
 pros::Motor rightFrontDrive(20,pros::v5::MotorGears::blue);
+pros::Motor rightMiddleDrive(19,pros::v5::MotorGears::blue);
 pros::Motor rightBackDrive(17, pros::v5::MotorGears::blue);
 
 pros::MotorGroup leftDrive({-11,-14});
@@ -336,8 +338,8 @@ public:
 
 // Create a config for everything used in the Robot class
 dlib::ChassisConfig chassis_config = dlib::ChassisConfig::from_drive_rpm(
-	{{-11, -14}},	// left motors
-	{{20, 17}},	// right motors
+	{{-11, -12, -14}},	// left motors
+	{{20, 19, 17}},	// right motors
 
 
 
@@ -355,16 +357,16 @@ dlib::ChassisConfig chassis_config = dlib::ChassisConfig::from_drive_rpm(
 
 dlib::ImuConfig imu_config {
 	8,	// imu port
-	1.00	// optional imu scaling constant
+	(3600/3614.7)	// optional imu scaling constant
 };
 
 dlib::Imu imu(imu_config);
 
 dlib::PidConfig move_pid_config { // used for robot.move_with_pid()
 	{
-		175, // kp, proportional gain
+		85, // kp, proportional gain
 		0, 	// ki, integral gain
-		2.75	// kd, derivative gain
+		1.5	// kd, derivative gain
 	}
 };
 
@@ -387,9 +389,9 @@ dlib::FeedforwardGains move_feedforward_gains {
 
 dlib::PidConfig linear_feedforward_pid_config { // used for robot.move_to_point() or anything else using trapazoidal movement (robot.move_with_ffwd())
 	{
-		175, // kp, porportional gain
+		250, // kp, porportional gain
 		0, 	// ki, integral gain
-		2.75	// kd, derivative gain
+		0.25	// kd, derivative gain
 	}
 };
 
@@ -400,9 +402,9 @@ dlib::ErrorDerivativeSettler<Meters> move_pid_settler {
 
 dlib::PidConfig turn_pid_gains { // used for turning (robot.turn_with_pis() & robot.turn_to_point())
 	{
-		35, 	// kp, porportional gain
+		21.5, 	// kp, porportional gain
 		0, 	// ki, integral gain
-		2.75	// kd, derivative gain
+		1.9	// kd, derivative gain
 	}
 };
 
@@ -744,8 +746,9 @@ void skillStarter() {
 
 void pidTester() {
 	robot.move_to_point(12,10);
+	// robot.move_with_ffwd(12);
 	// robot.move_with_pid(12);
-	// robot.turn_with_pid(90);
+	// robot.turn_with_pid(180);
 	dlib::Pose2d pose = robot.odom.get_position();
 	pros::lcd::print(0,"x: %f", pose.x.in(inches));
 	pros::lcd::print(1,"y: %f", pose.y.in(inches));
@@ -753,7 +756,7 @@ void pidTester() {
 }
 
 // two pin auto on left alliance goal
-void leftSideAuto() {
+void pinnacleLeftSide() {
 	// score preload into alliance goal
 	while (cascadeRotation.get_position() <= 20000) { // distance needed for first pin
 		cascade.move(127);
@@ -876,7 +879,7 @@ void leftSideAuto() {
 
 
 // two pin auto on right alliance goal
-void rightSideAuto() {
+void pinnacleRightSide() {
 	// score preload into alliance goal
 	while (cascadeRotation.get_position() <= 20000) { // distance needed for first pin
 		cascade.move(127);
@@ -993,6 +996,10 @@ void rightSideAuto() {
 	pistonClaw.set_value(HIGH); // open claw
 	// pros::delay(50);
 	robot.move_with_ffwd(-29); // (x: 0, y: -29)
+}
+
+void pinnacleSkills() {
+
 }
 
 void onePinAuto() {
@@ -1712,11 +1719,24 @@ void record_map_voltages(){
 void autonomous() {
 	robot.start_odom();
 
+	// pros::Task killTime(overrideSkills);
+
+	// pros::delay(15000); // 15 second delay
+
+	// killTime.remove();
+	
+	// brakeCoast(leftDrive);
+	// brakeCoast(rightDrive);
+
+	// brakeStop(cascade);
+	// brakeStop(toggle);
+
 	// onePinAuto();
-	// pidTester();
-	// leftSideAuto();
-	// rightSideAuto();
-	overrideSkills();
+	pidTester();
+	// pinnacleLeftSide();
+	// pinnacleRightSide();
+	// pinnacleSkills();
+	// overrideSkills();
 	// overrideClose();
 	// overrideFar();
 
