@@ -16,6 +16,7 @@
 #include "pros/misc.h"
 #include "pros/motor_group.hpp"
 #include "pros/motors.h"
+#include "pros/motors.hpp"
 #include "pros/optical.hpp"
 #include "pros/rotation.hpp"
 #include "pros/rtos.hpp"
@@ -35,31 +36,37 @@ pros::Controller master(pros::E_CONTROLLER_MASTER);
 
 
 // DRIVETRAIN
-pros::Motor leftFrontDrive(11,pros::v5::MotorGears::blue);
-pros::Motor leftMiddleDrive(12,pros::v5::MotorGears::blue);
-pros::Motor leftBackDrive(14, pros::v5::MotorGears::blue);
+pros::Motor leftFrontDrive(-11,pros::v5::MotorGears::blue);
+pros::Motor leftMiddleDrive(-12,pros::v5::MotorGears::blue);
+pros::Motor leftBackDrive(-14, pros::v5::MotorGears::blue);
 
-pros::Motor rightFrontDrive(-20,pros::v5::MotorGears::blue);
-pros::Motor rightMiddleDrive(-19,pros::v5::MotorGears::blue);
-pros::Motor rightBackDrive(-17, pros::v5::MotorGears::blue);
+pros::Motor rightFrontDrive(20,pros::v5::MotorGears::blue);
+pros::Motor rightMiddleDrive(19,pros::v5::MotorGears::blue);
+pros::Motor rightBackDrive(17, pros::v5::MotorGears::blue);
 
-pros::MotorGroup leftDrive({11,12,14});
-pros::MotorGroup rightDrive({-20,-19,-17});
+pros::MotorGroup leftDrive({-11,-14});
+pros::MotorGroup rightDrive({20,17});
 
 
 // CASCADE
 pros::Motor cascadeLeft(3, pros::v5::MotorGears::green);
 pros::Motor cascadeRight(-9, pros::v5::MotorGears::green);
 
-pros::Rotation cascadeRotation(6);
+pros::Rotation cascadeRotation(7);
 
 pros::MotorGroup cascade({3, -9});
 
 
+// TOGGLE
+// pros::Motor leftToggle(-15, pros::v5::MotorGears::green);
+pros::Motor toggle(16, pros::v5::MotorGears::green);
+
+// pros::MotorGroup toggle({-15, 16});
+
 // CLAW
 pros::adi::DigitalOut pistonClaw('a', LOW);
 
-// pros::Distance clawDistance(8);
+pros::Distance clawDistance(18);
 
 
 
@@ -129,9 +136,11 @@ public:
 	}
 
 	// Use PID to do a relative movement
-	void move_with_pid(Quantity<Meters, double> displacement, double max_voltage = 12000){
+	void move_with_pid(Quantity<Meters, double> displacement, double max_voltage = 12000, uint32_t turn_timeout = 1000, bool interuptable = false){
 		auto start_displacement = chassis.forward_motor_displacement();
 		auto target_displacement = dlib::relative_target(start_displacement, displacement);
+
+		uint32_t start_time = pros::millis();
 		
 		move_pid.reset();
 		move_settler.reset();
@@ -153,14 +162,24 @@ public:
 			
 			chassis.move_voltage(voltage);
 
+			if (pros::millis() - start_time >= turn_timeout) {
+				break;
+			}
+
+			if (interuptable) {
+				if (!((master.get_analog(ANALOG_LEFT_X) == 0) || (master.get_analog(ANALOG_LEFT_Y) == 0) || (master.get_analog(ANALOG_RIGHT_X) == 0) || (master.get_analog(ANALOG_RIGHT_Y)))) {
+					break;
+				}
+			}
+
 			pros::delay(20);
 		}
 		pros::lcd::print(4,"settled");
 		chassis.brake();
 	}
 
-	void move_with_pid(double displacement, double max_voltage = 12000) {
-		move_with_pid(inches(displacement),max_voltage);
+	void move_with_pid(double displacement, double max_voltage = 12000, uint32_t turn_timeout = 1000, bool interuptable = false) {
+		move_with_pid(inches(displacement),max_voltage, turn_timeout, interuptable);
 	}
 
 	void move_boomerang(double x, double y, double max_move, double kp_turn, bool reverse = true, double kp_move=175){
@@ -195,8 +214,10 @@ public:
 		// :)
 	}
 
-	void turn_with_pid(Quantity<Degrees, double> heading) {
+	void turn_with_pid(Quantity<Degrees, double> heading, uint32_t turn_timeout = 1000, bool interuptable = false) {
 		auto target_heaidng = heading;
+
+		uint32_t start_time = pros::millis();
 
 		turn_pid.reset();
 		turn_settler.reset();
@@ -208,37 +229,47 @@ public:
 			
 			chassis.turn_voltage(voltage);
 
+			if (pros::millis() - start_time >= turn_timeout) {
+				break;
+			}
+
+			if (interuptable) {
+				if (!((master.get_analog(ANALOG_LEFT_X) == 0) || (master.get_analog(ANALOG_LEFT_Y) == 0) || (master.get_analog(ANALOG_RIGHT_X) == 0) || (master.get_analog(ANALOG_RIGHT_Y)))) {
+					break;
+				}
+			}
+
 			pros::delay(20);
 		}
 		chassis.brake();
 	}
 
-	void turn_with_pid(double heading,bool reverse=false) {
-		turn_with_pid(degrees(heading));
+	void turn_with_pid(double heading,bool reverse=false, uint32_t turn_timeout = 1000, bool interuptable = false) {
+		turn_with_pid(degrees(heading), turn_timeout, interuptable);
 	}
 
-	void turn_to_point(dlib::Vector2d point,bool reverse=false) {
+	void turn_to_point(dlib::Vector2d point,bool reverse=false, uint32_t turn_timeout = 1000, bool interuptable = false) {
 		auto angle = odom.angle_to(point,reverse);
-		turn_with_pid(angle);
+		turn_with_pid(angle, turn_timeout, interuptable);
 	}
 
-	void turn_to_point(double x, double y, bool reverse=false) {
-		turn_to_point({inches(x), inches(y)},reverse);
+	void turn_to_point(double x, double y, bool reverse=false, uint32_t turn_timeout = 1000, bool interuptable = false) {
+		turn_to_point({inches(x), inches(y)},reverse, turn_timeout, interuptable);
 	}
 
-	void move_to_point(dlib::Vector2d point, bool reverse=false, double max_voltage = 12000) {
-		turn_to_point(point,reverse);
+	void move_to_point(dlib::Vector2d point, bool reverse=false, uint32_t turn_timeout = 1000, uint32_t move_timeout = 3000, bool interuptable = false, double max_voltage = 12000) {
+		turn_to_point(point,reverse, turn_timeout, interuptable);
 
 		auto displacement = odom.displacement_to(point,reverse);
 		// move_with_pid(displacement,max_voltage);
-		move_with_ffwd(displacement.in(inches),max_voltage);
+		move_with_ffwd(displacement.in(inches),max_voltage, move_timeout, interuptable);
 	}
 
-	void move_to_point(double x, double y, bool reverse=false,double max_voltage = 12000) {
-		move_to_point({inches(x), inches(y)},reverse,max_voltage);
+	void move_to_point(double x, double y, bool reverse=false,  uint32_t turn_timeout = 1000, uint32_t move_timeout = 3000, bool interuptable = false, double max_voltage = 12000) {
+		move_to_point({inches(x), inches(y)}, reverse, turn_timeout, move_timeout, interuptable, max_voltage);
 	}
 
-	void move_with_ffwd(double displacement, double max_velocity = 12000){
+	void move_with_ffwd(double displacement, double max_velocity = 12000, uint32_t move_timeout = 3000, bool interuptable = false) {
 		auto start_displacement = chassis.forward_motor_displacement();
 		dlib::TrapezoidProfile<Meters> profile = dlib::TrapezoidProfile<Meters>::from_constraints(
 			inches(displacement),
@@ -288,6 +319,16 @@ public:
 			std::cout << elapsed_time << "," << setpoint.velocity.in(au::meters_per_second)<< "," << chassis.forward_motor_velocity().in(au::meters_per_second) << "\n";
 
 			chassis.move_voltage(ff_voltage + pid_voltage);
+
+			if (pros::millis() - start_time >= move_timeout) {
+				break;
+			}
+
+			if (interuptable) {
+				if (!((master.get_analog(ANALOG_LEFT_X) == 0) || (master.get_analog(ANALOG_LEFT_Y) == 0) || (master.get_analog(ANALOG_RIGHT_X) == 0) || (master.get_analog(ANALOG_RIGHT_Y)))) {
+					break;
+				}
+			}
 			
 			pros::delay(10);
 		}
@@ -316,14 +357,16 @@ dlib::ChassisConfig chassis_config = dlib::ChassisConfig::from_drive_rpm(
 
 dlib::ImuConfig imu_config {
 	8,	// imu port
-	1.00	// optional imu scaling constant
+	(3600/3614.7)	// optional imu scaling constant
 };
 
-dlib::PidConfig move_pid_config {
+dlib::Imu imu(imu_config);
+
+dlib::PidConfig move_pid_config { // used for robot.move_with_pid()
 	{
-		75, // kp, proportional gain
+		85, // kp, proportional gain
 		0, 	// ki, integral gain
-		3	// kd, derivative gain
+		1.5	// kd, derivative gain
 	}
 };
 
@@ -336,29 +379,32 @@ dlib::PidConfig move_pid_config {
 // };
 
 dlib::FeedforwardGains move_feedforward_gains {
-	1.094123824483574, // ks, static friction
-	8.05189133025693, // kv, scalable velocity
-	1.1206435619911086 // ka, acceleration
+	0, // ks, static friction
+	0, // kv, scalable velocity
+	0 // ka, acceleration
+	// 1.094123824483574,
+	// 8.05189133025693,
+	// 1.1206435619911086
 };
 
-dlib::PidConfig linear_feedforward_pid_config {
+dlib::PidConfig linear_feedforward_pid_config { // used for robot.move_to_point() or anything else using trapazoidal movement (robot.move_with_ffwd())
 	{
-		75, // kp, porportional gain
+		250, // kp, porportional gain
 		0, 	// ki, integral gain
-		3	// kd, derivative gain
+		0.25	// kd, derivative gain
 	}
 };
 
 dlib::ErrorDerivativeSettler<Meters> move_pid_settler {
-	inches(0.8),		// error threshold, the maximum error the pid can settle at
+	inches(0.4),		// error threshold, the maximum error the pid can settle at
 	meters_per_second(0.1) // derivative threshold, the maximum instantaneous error over time the pid can settle at
 };
 
-dlib::PidConfig turn_pid_gains {
+dlib::PidConfig turn_pid_gains { // used for turning (robot.turn_with_pis() & robot.turn_to_point())
 	{
-		30, 	// kp, porportional gain
+		21.5, 	// kp, porportional gain
 		0, 	// ki, integral gain
-		1.5 	// kd, derivative gain
+		1.9	// kd, derivative gain
 	}
 };
 
@@ -397,28 +443,28 @@ void initialize() {
     pros::lcd::initialize(); // initialize brain screen
 	cascadeRotation.reset_position(); // reset the cascade rotation sensor position to 0 
 	cascadeRotation.set_reversed(true);
-    pros::Task screen_task([&]() {
-        while (true) {
-            pros::delay(20);
-			dlib::Pose2d pose = robot.odom.get_position();
-			pros::lcd::print(0,"x: %f", pose.x.in(inches));
-			pros::lcd::print(1,"y: %f", pose.y.in(inches));
-			pros::lcd::print(2,"theta: %f", pose.theta.in(degrees));
-			// pros::lcd::print(0, "cascadeRotation: %d", cascadeRotation.get_position());
-			// pros::lcd::print(1, "clawDistance: %d", clawDistance.get());
-        }
-    });
+    // pros::Task screen_task([&]() {
+    //     while (true) {
+    //         pros::delay(20);
+	// 		dlib::Pose2d pose = robot.odom.get_position();
+	// 		pros::lcd::print(0,"x: %f", pose.x.in(inches));
+	// 		pros::lcd::print(1,"y: %f", pose.y.in(inches));
+	// 		pros::lcd::print(2,"theta: %f", pose.theta.in(degrees));
+	// 		// pros::lcd::print(0, "cascadeRotation: %d", cascadeRotation.get_position());
+	// 		// pros::lcd::print(1, "clawDistance: %d", clawDistance.get());
+    //     }
+    // });
 
 
 
-	// auto profile = 
-	// dlib::TrapezoidProfile<Meters>::from_constraints(
-	// 	centi(meters)(60),
-	// 	meters_per_second(1.5),
-	// 	meters_per_second_squared(3)
-	// );
+	auto profile = 
+	dlib::TrapezoidProfile<Meters>::from_constraints(
+		centi(meters)(60),
+		meters_per_second(1.5),
+		meters_per_second_squared(3)
+	);
 
-	// profile.calculate(seconds(0));
+	profile.calculate(seconds(0));
 	
 }
 
@@ -573,63 +619,190 @@ void move_to_point_adjusted(double x, double y, double starting_x, double starti
 	robot.move_to_point(x + starting_x,y + starting_y, reverse, max_volts);
 }
 
+bool inputChecker() {
+	if (master.get_analog(ANALOG_LEFT_X) != 0) {
+		return true;
+	}
+	if (master.get_analog(ANALOG_LEFT_Y) != 0) {
+		return true;
+	}
+	if (master.get_analog(ANALOG_RIGHT_X) != 0) {
+		return true;
+	}
+	if (master.get_analog(ANALOG_RIGHT_Y) != 0) {
+		return true;
+	}
+	return false;
+}
+
+void skillStarter() {
+	// 1
+	toggle.move(100);
+	cascade.move(65);
+	pros::delay(700);
+	brakeStop(toggle);
+	brakeStop(cascade);
+
+	// 2
+	robot.move_to_point(16, 0, false, 100, 3000, true);
+	if (inputChecker()) {
+		brakeStop(cascade);
+		return;
+	}
+	robot.move_to_point(16, 17, false, 1000, 3000, true);
+	if (inputChecker()) {
+		brakeStop(cascade);
+		return;
+	}
+	/* RESET */ robot.odom.set_position({inches(0),inches(0),robot.imu.get_rotation()});
+	while (cascadeRotation.get_position() > 1250) {
+		cascade.move(-100); // can speed up
+		if (inputChecker()) {
+			brakeStop(cascade);
+			return;
+		}
+	}
+	brakeStop(cascade);
+	pistonClaw.set_value(HIGH); // open claw
+
+	// 3
+	robot.move_with_ffwd(-8, 12000, 3000, true);
+	if (inputChecker()) {
+		brakeStop(cascade);
+		return;
+	}
+
+	// 4
+	robot.move_to_point(17, 2, false, 500, 3000, true);
+	if (inputChecker()) {
+		brakeStop(cascade);
+		return;
+	}
+	pistonClaw.set_value(LOW); // close claw 
+	pros::delay(100);
+	
+	// 5
+	cascade.move(75);
+	robot.move_to_point(7.25, 5, false, 1000, 3000, true);
+	if (inputChecker()) {
+		brakeStop(cascade);
+		return;
+	}
+	brakeStop(cascade);
+	/* RESET */ robot.odom.set_position({inches(0),inches(0),robot.imu.get_rotation()});
+	while (cascadeRotation.get_position() > 25000) {
+		cascade.move(-100); // can speed up
+		if (inputChecker()) {
+			brakeStop(cascade);
+			return;
+		}
+	}
+	brakeStop(cascade);
+	pistonClaw.set_value(HIGH); // open claw
+
+	// 6
+	robot.move_with_ffwd(-8, 12000, 3000, true);
+	if (inputChecker()) {
+		brakeStop(cascade);
+		return;
+	}
+	while (cascadeRotation.get_position() > 1250) {
+		cascade.move(-100);
+		if (inputChecker()) {
+			brakeStop(cascade);
+			return;
+		}
+	}
+	brakeStop(cascade);
+
+	// 7
+	robot.move_to_point(-2.5, 19.25, false, 1000, 3000, true);
+	if (inputChecker()) {
+		brakeStop(cascade);
+		return;
+	}
+	pistonClaw.set_value(LOW); // close claw
+	pros::delay(100);
+
+	// 8
+	cascade.move(100);
+	robot.move_to_point(-5.5, 8.75, false, 1000, 3000, true);
+	if (inputChecker()) {
+		brakeStop(cascade);
+		return;
+	}
+	brakeStop(cascade);
+	/* RESET */ robot.odom.set_position({inches(0),inches(0),robot.imu.get_rotation()});
+	while (cascadeRotation.get_position() > 36600) {
+		cascade.move(-100); // can speed up
+		if (inputChecker()) {
+			brakeStop(cascade);
+			return;
+		}
+	}
+	brakeStop(cascade);
+	pistonClaw.set_value(HIGH); // open claw
+}
 
 void pidTester() {
-	robot.move_to_point(20,0);
-	pros::delay(500);
-	robot.turn_with_pid(90);
-	pros::delay(500);
-	robot.move_with_pid(24);
+	robot.move_to_point(12,10);
+	// robot.move_with_ffwd(12);
+	// robot.move_with_pid(12);
+	// robot.turn_with_pid(180);
 	dlib::Pose2d pose = robot.odom.get_position();
 	pros::lcd::print(0,"x: %f", pose.x.in(inches));
 	pros::lcd::print(1,"y: %f", pose.y.in(inches));
 	pros::lcd::print(2,"theta: %f", pose.theta.in(degrees));
 }
 
-// two pin auto on alliance goal
-void leftSideAuto() {
+// two pin auto on left alliance goal
+void pinnacleLeftSide() {
 	// score preload into alliance goal
 	while (cascadeRotation.get_position() <= 20000) { // distance needed for first pin
 		cascade.move(127);
 		pros::delay(10);
 	}
 	brakeStop(cascade);
-	pros::delay(100);
-	robot.move_to_point(12, 0);
-	pros::delay(50);
-	robot.move_to_point(12, 20.5);
-	pros::delay(100);
+	// pros::delay(25);
+	robot.move_to_point(14, 0);
+	// pros::delay(25);
+	robot.move_to_point(14, 29);
+	// pros::delay(25);
 	while (cascadeRotation.get_position() >= 5000) {
 		cascade.move(-50);
 		pros::delay(10);
 	}
 	brakeStop(cascade);
-	pros::delay(100);
+	// pros::delay(25);
 	pistonClaw.set_value(HIGH); // open claw
-	pros::delay(100);
-	robot.move_to_point(12, 0, true);
+	// pros::delay(25);
+	robot.odom.set_position({inches(0),inches(0),robot.imu.get_rotation()}); //reset cords
+	robot.move_with_ffwd(-29); // (x: 0, y: -29)
 
 
 	// get matchload
-	pros::delay(50);
+	// pros::delay(25);
 	while (cascadeRotation.get_position() >= 0) {
 		cascade.move(-50);
 		pros::delay(10);
 	}
 	brakeStop(cascade);
-	pros::delay(100);
-	robot.move_to_point(-2, 0);
-	pros::delay(100);
+	// pros::delay(25);
+	robot.move_to_point(-14, -29.5); 
+	// pros::delay(25);
 	pistonClaw.set_value(LOW); // close claw
-	pros::delay(100);
-	while (cascadeRotation.get_position() <= 10000) { // to stop matchload from dragging on tile
+
+	robot.odom.set_position({inches(0),inches(0),robot.imu.get_rotation()}); //reset cords
+
+	// pros::delay(25);
+	while (cascadeRotation.get_position() <= 7500) { // to stop matchload from dragging on tile
 		cascade.move(127);
 		pros::delay(10);
 	}
 	brakeStop(cascade);
-	pros::delay(100);
-	robot.move_to_point(12, 0, true);
-	pros::delay(100);
+	// pros::delay(25);
+	robot.move_with_ffwd(-14); // (x: 14, y: 0)
+	// pros::delay(25);
 
 
 	// score matchload into alliance goal
@@ -638,18 +811,195 @@ void leftSideAuto() {
 		pros::delay(10);
 	}
 	brakeStop(cascade);
-	pros::delay(100);
-	robot.move_to_point(12, 20.5);
-	pros::delay(100);
+	// pros::delay(25);
+	robot.move_to_point(14, 29.5);
+	// pros::delay(25);
+
+	robot.odom.set_position({inches(0),inches(0),robot.imu.get_rotation()}); //reset cords
+
 	while (cascadeRotation.get_position() >= 25000) {
 		cascade.move(-50);
 		pros::delay(10);
 	}
 	brakeStop(cascade);
-	pros::delay(100);
+	// pros::delay(25);
 	pistonClaw.set_value(HIGH); // open claw
-	pros::delay(100);
-	robot.move_to_point(12, 0, true);
+	// pros::delay(25);
+	robot.move_with_ffwd(-29); // (x: 0, y: -29)
+
+
+	// 3 PIN PAST THIS
+	pros::delay(25);
+	while (cascadeRotation.get_position() >= 0) { // cascade all the way down
+		cascade.move(-50);
+		pros::delay(10);
+	}
+	brakeStop(cascade);
+	// pros::delay(25);
+	robot.move_to_point(-14, -29.5); // go to matchload
+	pistonClaw.set_value(LOW); // close claw
+
+	robot.odom.set_position({inches(0),inches(0),robot.imu.get_rotation()}); //reset cords
+
+	// pros::delay(25);
+	while (cascadeRotation.get_position() <= 7500) { // to stop matchload from dragging on tile
+		cascade.move(127);
+		pros::delay(10);
+	}
+	brakeStop(cascade);
+	// pros::delay(25);
+	robot.move_with_ffwd(-14);
+	// pros::delay(25);
+
+
+	// score matchload into alliance goal
+	while (cascadeRotation.get_position() <= 60000) { // distance needed for third pin
+		cascade.move(127);
+		pros::delay(10);
+	}
+	brakeStop(cascade);
+	// pros::delay(25);
+	robot.move_to_point(14, 29.5);
+	// pros::delay(25);
+
+	robot.odom.set_position({inches(0),inches(0),robot.imu.get_rotation()}); //reset cords
+
+	while (cascadeRotation.get_position() >= 36600) {
+		cascade.move(-50);
+		pros::delay(10);
+	}
+	brakeStop(cascade);
+	// pros::delay(25);
+	pistonClaw.set_value(HIGH); // open claw
+	// pros::delay(25);
+	robot.move_with_ffwd(-29); // (x: 0, y: -29)
+}
+
+
+
+
+// two pin auto on right alliance goal
+void pinnacleRightSide() {
+	// score preload into alliance goal
+	while (cascadeRotation.get_position() <= 20000) { // distance needed for first pin
+		cascade.move(127);
+		pros::delay(10);
+	}
+	brakeStop(cascade);
+	// pros::delay(50);
+	robot.move_to_point(14, 0);
+	// pros::delay(50);
+	robot.move_to_point(14, -29);
+	// pros::delay(50);
+	while (cascadeRotation.get_position() >= 5000) {
+		cascade.move(-50);
+		pros::delay(10);
+	}
+	brakeStop(cascade);
+	// pros::delay(50);
+	pistonClaw.set_value(HIGH); // open claw
+	// pros::delay(50);
+	robot.odom.set_position({inches(0),inches(0),robot.imu.get_rotation()}); //reset cords
+	robot.move_with_ffwd(-29); // (x: 0, y: 29)
+
+
+	// get matchload
+	// pros::delay(50);
+	while (cascadeRotation.get_position() >= 0) {
+		cascade.move(-50);
+		pros::delay(10);
+	}
+	brakeStop(cascade);
+	// pros::delay(50);
+	robot.move_to_point(-14, 29.5); 
+	// pros::delay(50);
+	pistonClaw.set_value(LOW); // close claw
+
+	robot.odom.set_position({inches(0),inches(0),robot.imu.get_rotation()}); //reset cords
+
+	// pros::delay(50);
+	while (cascadeRotation.get_position() <= 7500) { // to stop matchload from dragging on tile
+		cascade.move(127);
+		pros::delay(10);
+	}
+	brakeStop(cascade);
+	// pros::delay(50);
+	robot.move_with_ffwd(-14); // (x: 14, y: 0)
+	// pros::delay(50);
+
+
+	// score matchload into alliance goal
+	while (cascadeRotation.get_position() <= 36600) { // distance needed for second pin
+		cascade.move(127);
+		pros::delay(10);
+	}
+	brakeStop(cascade);
+	// pros::delay(50);
+	robot.move_to_point(14, -29.5);
+	// pros::delay(50);
+
+	robot.odom.set_position({inches(0),inches(0),robot.imu.get_rotation()}); //reset cords
+
+	while (cascadeRotation.get_position() >= 25000) {
+		cascade.move(-50);
+		pros::delay(10);
+	}
+	brakeStop(cascade);
+	// pros::delay(50);
+	pistonClaw.set_value(HIGH); // open claw
+	// pros::delay(50);
+	robot.move_with_ffwd(-29); // (x: 0, y: 29)
+
+
+	// 3 PIN PAST THIS
+	// pros::delay(50);
+	while (cascadeRotation.get_position() >= 0) { // cascade all the way down
+		cascade.move(-50);
+		pros::delay(10);
+	}
+	brakeStop(cascade);
+	// pros::delay(50);
+	robot.move_to_point(-14, 29.5); // go to matchload
+	pistonClaw.set_value(LOW); // close claw
+
+	robot.odom.set_position({inches(0),inches(0),robot.imu.get_rotation()}); //reset cords
+
+	// pros::delay(50);
+	while (cascadeRotation.get_position() <= 7500) { // to stop matchload from dragging on tile
+		cascade.move(127);
+		pros::delay(10);
+	}
+	brakeStop(cascade);
+	// pros::delay(50);
+	robot.move_with_ffwd(-14);
+	// pros::delay(50);
+
+
+	// score matchload into alliance goal
+	while (cascadeRotation.get_position() <= 50000) { // distance needed for third pin __ADJUST__
+		cascade.move(127);
+		pros::delay(10);
+	}
+	brakeStop(cascade);
+	// pros::delay(50);
+	robot.move_to_point(14, -29.5);
+	// pros::delay(50);
+	
+	robot.odom.set_position({inches(0),inches(0),robot.imu.get_rotation()}); //reset cords
+
+	while (cascadeRotation.get_position() >= 36600) { // __ADJUST__
+		cascade.move(-50);
+		pros::delay(10);
+	}
+	brakeStop(cascade);
+	// pros::delay(50);
+	pistonClaw.set_value(HIGH); // open claw
+	// pros::delay(50);
+	robot.move_with_ffwd(-29); // (x: 0, y: -29)
+}
+
+void pinnacleSkills() {
+
 }
 
 void onePinAuto() {
@@ -677,6 +1027,521 @@ void onePinAuto() {
 	brakeCoast(rightDrive);
 }
 
+
+void overrideSkills() {
+	// 1
+	toggle.move(100);
+	cascade.move(65);
+	pros::delay(700);
+	brakeStop(toggle);
+	brakeStop(cascade);
+
+	// 2
+	robot.move_to_point(16, 0, false, 100);
+	robot.move_to_point(16, 17);
+	/* RESET */ robot.odom.set_position({inches(0),inches(0),robot.imu.get_rotation()});
+	while (cascadeRotation.get_position() > 1250) {
+		cascade.move(-100); // can speed up
+	}
+	brakeStop(cascade);
+	pistonClaw.set_value(HIGH); // open claw
+
+	// 3
+	robot.move_with_ffwd(-8);
+
+	// 4
+	robot.move_to_point(17, 2, false, 500);
+	pistonClaw.set_value(LOW); // close claw 
+	pros::delay(100);
+	
+	// 5
+	cascade.move(75);
+	robot.move_to_point(7.25, 5);
+	brakeStop(cascade);
+	/* RESET */ robot.odom.set_position({inches(0),inches(0),robot.imu.get_rotation()});
+	while (cascadeRotation.get_position() > 25000) {
+		cascade.move(-100); // can speed up
+	}
+	brakeStop(cascade);
+	pistonClaw.set_value(HIGH); // open claw
+
+	// 6
+	robot.move_with_ffwd(-8);
+	while (cascadeRotation.get_position() > 1250) {
+		cascade.move(-100);
+	}
+	brakeStop(cascade);
+
+	// 7
+	robot.move_to_point(-2.5, 19.25);
+	pistonClaw.set_value(LOW); // close claw
+	pros::delay(100);
+
+	// 8
+	cascade.move(100);
+	robot.move_to_point(-5.5, 8.75);
+	brakeStop(cascade);
+	/* RESET */ robot.odom.set_position({inches(0),inches(0),robot.imu.get_rotation()});
+	while (cascadeRotation.get_position() > 36600) {
+		cascade.move(-100); // can speed up
+	}
+	brakeStop(cascade);
+	pistonClaw.set_value(HIGH); // open claw
+
+	// // 9
+	// cascade.move(-40);
+	// robot.move_with_ffwd(-9);
+	// if (cascadeRotation.get_position() > 1250) {
+	// 	while (cascadeRotation.get_position() > 1250) {
+	// 		cascade.move(-100); // can speed up
+	// 	}
+	// 	brakeStop(cascade);
+	// } else {
+	// 	while (cascadeRotation.get_position() < 0) {
+	// 		cascade.move(100);
+	// 	}
+	// 	brakeStop(cascade);
+	// }
+
+	// // 10
+	// robot.move_to_point(-13, -2.75);
+
+	// // 11
+	// manualMove(80);
+	// pros::delay(500);
+	// manualMove(127);
+	// pros::delay(500);
+	// brakeCoast(leftDrive);
+	// brakeCoast(rightDrive);
+	// pistonClaw.set_value(LOW); // close claw
+	// pros::delay(100);
+	// while (cascadeRotation.get_position() < 30500) {
+	// 	cascade.move(127);
+	// }
+	// brakeStop(cascade);
+	// /* RESET */ robot.odom.set_position({inches(0),inches(0),robot.imu.get_rotation()});
+
+	// // 12 & 13
+	// // robot.turn_to_point(5, 30, true, 2000);
+	// robot.move_to_point(5, 30, true, 2000);
+	// /* RESET */ robot.odom.set_position({inches(0),inches(0),robot.imu.get_rotation()});
+	// while (cascadeRotation.get_position() < 80000) {
+	// 	cascade.move(127);
+	// }
+	// brakeStop(cascade);
+
+	// // 14
+	// robot.move_to_point(3.75, -19);
+	// robot.move_with_ffwd(5, 12000, 250);
+	// /* RESET */ robot.odom.set_position({inches(0),inches(0),robot.imu.get_rotation()});
+	// while (cascadeRotation.get_position() > 60000) {
+	// 	cascade.move(-100); // can speed up
+	// }
+	// brakeStop(cascade);
+	// pistonClaw.set_value(HIGH); // open claw
+
+	// 15
+	cascade.move(-10);
+	robot.move_with_ffwd(-28.5);
+	while (cascadeRotation.get_position() > 1250) {
+		cascade.move(-100);
+	}
+	brakeStop(cascade);
+	
+	// 16
+	robot.move_to_point(-15.5, 30);
+	/* RESET */ robot.odom.set_position({inches(0),inches(0),robot.imu.get_rotation()});
+	pistonClaw.set_value(LOW); // close claw
+	pros::delay(100);
+
+	// 17
+	cascade.move(70);
+	robot.move_with_ffwd(-13);
+	while (cascadeRotation.get_position() < 80000) {
+		cascade.move(127);
+	}
+	brakeStop(cascade);
+
+	// 18
+	robot.move_to_point(13, -26.5);
+	while (cascadeRotation.get_position() > 57500) {
+		cascade.move(-100);
+	}
+	brakeStop(cascade);
+	pistonClaw.set_value(HIGH); // open claw
+	/* RESET */ robot.odom.set_position({inches(0),inches(0),robot.imu.get_rotation()});
+
+	// 19
+	cascade.move(-35);
+	robot.move_with_ffwd(-27.5);
+	while (cascadeRotation.get_position() > 1250) {
+		cascade.move(-100);
+	}
+	brakeStop(cascade);
+
+	// 20
+	robot.move_to_point(-13, 27.5);
+	pistonClaw.set_value(LOW); // close claw
+	pros::delay(100);
+	/* RESET */ robot.odom.set_position({inches(0),inches(0),robot.imu.get_rotation()});
+
+	// 21
+	cascade.move(70);
+	robot.move_with_ffwd(-13);
+	while (cascadeRotation.get_position() < 100000) {
+		cascade.move(127);
+	}
+	brakeStop(cascade);
+
+	// 22
+	robot.move_to_point(13, -27.5);
+	while (cascadeRotation.get_position() > 78000) {
+		cascade.move(-100);
+	}
+	brakeStop(cascade);
+	pistonClaw.set_value(HIGH); // open claw
+	/* RESET */ robot.odom.set_position({inches(0),inches(0),robot.imu.get_rotation()});
+
+	// 23
+	cascade.move(-35);
+	robot.move_with_ffwd(-28.5);
+	while (cascadeRotation.get_position() > 1250) {
+		cascade.move(-100);
+	}
+	brakeStop(cascade);
+
+	// 24
+	robot.move_to_point(-13, 28.5);
+	pistonClaw.set_value(LOW); // close claw
+	pros::delay(100);
+	/* RESET */ robot.odom.set_position({inches(0),inches(0),robot.imu.get_rotation()});
+
+	// 25
+	cascade.move(45);
+	robot.move_with_ffwd(-13);
+	brakeStop(cascade);
+
+	// 26
+	robot.move_to_point(29, -7.5); // far allience goal
+	while (cascadeRotation.get_position() > 1250) {
+		cascade.move(-100);
+	}
+	brakeStop(cascade);
+	pistonClaw.set_value(HIGH); // open claw
+	/* RESET */ robot.odom.set_position({inches(0),inches(0),robot.imu.get_rotation()});
+	
+	// 27
+	robot.move_with_ffwd(-17.25);
+
+	// 28
+	robot.move_to_point(-29, 7.5); // matchloader
+	pistonClaw.set_value(LOW); // close claw
+	pros::delay(100);
+	/* RESET */ robot.odom.set_position({inches(0),inches(0),robot.imu.get_rotation()});
+
+	// 29
+	cascade.move(60);
+	robot.move_with_ffwd(-13);
+	brakeStop(cascade);
+
+	// 30
+	robot.move_to_point(29, -7.5); // goal again
+	while (cascadeRotation.get_position() > 25000) {
+		cascade.move(-100);
+	}
+	brakeStop(cascade);
+	pistonClaw.set_value(HIGH); // open claw
+	/* RESET */ robot.odom.set_position({inches(0),inches(0),robot.imu.get_rotation()});
+
+	// 29
+	robot.move_with_ffwd(-17.25);
+	while (cascadeRotation.get_position() > 1250) {
+		cascade.move(-100);
+	}
+	brakeStop(cascade);
+
+	// 30
+	robot.move_to_point(-29, 7.5); // matchloader again
+	pistonClaw.set_value(LOW); // close claw
+	pros::delay(100);
+	/* RESET */ robot.odom.set_position({inches(0),inches(0),robot.imu.get_rotation()});
+
+	// 31
+	cascade.move(80);
+	robot.move_with_ffwd(-13);
+	brakeStop(cascade);
+
+
+	// 32
+	robot.move_to_point(29, -7.5);
+	while (cascadeRotation.get_position() > 36600) {
+		cascade.move(-100); // can speed up
+	}
+	brakeStop(cascade);
+	pistonClaw.set_value(HIGH); // open claw
+	/* RESET */ robot.odom.set_position({inches(0),inches(0),robot.imu.get_rotation()});
+
+	// 33
+	cascade.move(-25);
+	robot.move_with_ffwd(-17.25);
+	while (cascadeRotation.get_position() > 1250) {
+		cascade.move(-100);
+	}
+	brakeStop(cascade);
+
+	// 34
+	robot.move_to_point(-29, 7.5);
+	pistonClaw.set_value(LOW); // close claw
+	pros::delay(100);
+	/* RESET */ robot.odom.set_position({inches(0),inches(0),robot.imu.get_rotation()});
+
+	// 35
+	cascade.move(100);
+	robot.move_with_ffwd(-13);
+	brakeStop(cascade);
+
+	// 36
+	robot.move_to_point(29, -7.5);
+	while (cascadeRotation.get_position() > 57500) {
+		cascade.move(-100);
+	}
+	brakeStop(cascade);
+	pistonClaw.set_value(HIGH); // open claw
+	/* RESET */ robot.odom.set_position({inches(0),inches(0),robot.imu.get_rotation()});
+
+	// 37
+	cascade.move(-60);
+	robot.move_with_ffwd(-17.25);
+	brakeStop(cascade);
+	while (cascadeRotation.get_position() > 1250) {
+		cascade.move(-100);
+	}
+	brakeStop(cascade);
+
+	// 38
+	robot.move_to_point(-29, 7.5);
+	pistonClaw.set_value(LOW); // close claw
+	pros::delay(100);
+	/* RESET */ robot.odom.set_position({inches(0),inches(0),robot.imu.get_rotation()});
+
+	// 39
+	cascade.move(100);
+	robot.move_with_ffwd(-13);
+	while (cascadeRotation.get_position() < 100000) {
+		cascade.move(127);
+	}
+	brakeStop(cascade);
+
+	// 40
+	robot.move_to_point(29, -7.5);
+	while (cascadeRotation.get_position() < 78000) {
+		cascade.move(-100);
+	}
+	brakeStop(cascade);
+	pistonClaw.set_value(HIGH); // open claw
+	/* RESET */ robot.odom.set_position({inches(0),inches(0),robot.imu.get_rotation()});
+
+	// 41
+	cascade.move(-80);
+	robot.move_with_ffwd(-17.25);
+	while (cascadeRotation.get_position() > 1250) {
+		cascade.move(-100);
+	}
+	brakeStop(cascade);
+
+	// 42
+	robot.move_to_point(-29, 7.5);
+	pistonClaw.set_value(LOW); // close claw
+	pros::delay(100);
+
+	// 43
+	cascade.move(40);
+	robot.move_with_ffwd(-45);
+	brakeStop(cascade);
+
+	// 44
+	robot.turn_with_pid(270);
+	
+	// 45
+	robot.move_with_ffwd(-8);
+	toggle.move(100);
+	pros::delay(700);
+
+	// 46
+	toggle.move(100);
+	pros::delay(700);
+	brakeStop(toggle);
+
+	// 47
+	robot.move_with_ffwd(50);
+	while (cascadeRotation.get_position() > 2500) {
+		cascade.move(-100);
+	}
+	brakeStop(cascade);\
+}
+
+// match auto for left side/close quadrant
+void overrideClose() {
+	// 1
+	toggle.move(100);
+	cascade.move(65);
+	pros::delay(700);
+	brakeStop(toggle);
+	brakeStop(cascade);
+
+	// 2
+	robot.move_to_point(16, 0, false, 100);
+	robot.move_to_point(16, 17);
+	/* RESET */ robot.odom.set_position({inches(0),inches(0),robot.imu.get_rotation()});
+	while (cascadeRotation.get_position() > 1250) {
+		cascade.move(-100); // can speed up
+	}
+	brakeStop(cascade);
+	pistonClaw.set_value(HIGH); // open claw
+
+	// 3
+	robot.move_with_ffwd(-8);
+
+	// 4
+	robot.move_to_point(17, 2, false, 500);
+	pistonClaw.set_value(LOW); // close claw 
+	pros::delay(100);
+	
+	// 5
+	cascade.move(75);
+	robot.move_to_point(7.25, 5);
+	brakeStop(cascade);
+	/* RESET */ robot.odom.set_position({inches(0),inches(0),robot.imu.get_rotation()});
+	while (cascadeRotation.get_position() > 25000) {
+		cascade.move(-100); // can speed up
+	}
+	brakeStop(cascade);
+	pistonClaw.set_value(HIGH); // open claw
+
+	// 6
+	robot.move_with_ffwd(-8);
+	while (cascadeRotation.get_position() > 1250) {
+		cascade.move(-100);
+	}
+	brakeStop(cascade);
+
+	// 7
+	robot.move_to_point(-2.5, 19.25);
+	pistonClaw.set_value(LOW); // close claw
+	pros::delay(100);
+
+	// 8
+	cascade.move(100);
+	robot.move_to_point(-5.5, 8.75);
+	brakeStop(cascade);
+	/* RESET */ robot.odom.set_position({inches(0),inches(0),robot.imu.get_rotation()});
+	while (cascadeRotation.get_position() > 36600) {
+		cascade.move(-100); // can speed up
+	}
+	brakeStop(cascade);
+	pistonClaw.set_value(HIGH); // open claw
+
+	// 9
+	cascade.move(-75);
+	robot.move_with_ffwd(-8);
+	brakeStop(cascade);
+	while (cascadeRotation.get_position() > 1250) {
+		cascade.move(-100);
+	}
+	brakeStop(cascade);
+
+	// // 10
+	// robot.move_to_point(17, -22.75);
+	// pistonClaw.set_value(LOW); // close claw
+	// pros::delay(100);
+
+	// // 11
+	// cascade.move(80);
+	// robot.move_to_point(38.5, -26.5, false, 300);
+	// brakeStop(cascade);
+	// while (cascadeRotation.get_position() > 36600) {
+	// 	cascade.move(-100); // can speed up
+	// }
+	// brakeStop(cascade);
+	// pistonClaw.set_value(HIGH); // open claw
+
+	// // 12
+	// robot.move_with_ffwd(-6);
+}
+
+// match auto for right side/far quadrant
+void overrideFar() {
+	// 0
+	toggle.move(100);
+	cascade.move(65);
+	pros::delay(700);
+	brakeStop(toggle);
+	brakeStop(cascade);
+
+	// 1
+	robot.move_with_ffwd(20.75);
+
+	// 2
+	robot.move_to_point(18, -13.25);
+	/* RESET */ robot.odom.set_position({inches(0),inches(0),robot.imu.get_rotation()});
+	while (cascadeRotation.get_position() > 1250) {
+		cascade.move(-100); // can speed up
+	}
+	brakeStop(cascade);
+	pistonClaw.set_value(HIGH); // open claw
+
+	// 3
+	robot.move_with_ffwd(-8.75);
+
+	// 4
+	robot.move_to_point(-12.5, -0.5);
+
+	// 5
+	manualMove(80);
+	pros::delay(500);
+	manualMove(127);
+	pros::delay(500);
+	brakeCoast(leftDrive);
+	brakeCoast(rightDrive);
+	pistonClaw.set_value(LOW); // close claw
+	pros::delay(100);
+
+	// 6
+	robot.move_with_ffwd(-2);
+	while (cascadeRotation.get_position() < 40000) {
+		cascade.move(127);
+	}
+	brakeStop(cascade);
+	/* RESET */ robot.odom.set_position({inches(0),inches(0),robot.imu.get_rotation()});
+
+	// 7
+	robot.move_to_point(1.5, 23.5, true, 1500);
+
+	// 8
+	robot.move_to_point(8.25, 7.75);
+
+	while (cascadeRotation.get_position() > 1250) {
+		cascade.move(-100);
+	}
+	brakeStop(cascade);
+	pistonClaw.set_value(HIGH); // open claw
+
+	// 9
+	robot.move_with_ffwd(-14);
+
+	// // 6
+	// robot.move_to_point(15, 24.5, true, 1500);
+
+	// // 7
+	// robot.move_to_point(13.5, 7.25);
+	// while (cascadeRotation.get_position() > 15000) {
+	// 	cascade.move(-100);
+	// }
+	// pistonClaw.set_value(HIGH); // open claw
+
+	// // 8
+	// robot.move_with_ffwd(-26);
+}
 
 // void leftSideAuto(){
 // 	robot.start_odom();
@@ -854,9 +1719,26 @@ void record_map_voltages(){
 void autonomous() {
 	robot.start_odom();
 
+	// pros::Task killTime(overrideSkills);
+
+	// pros::delay(15000); // 15 second delay
+
+	// killTime.remove();
+	
+	// brakeCoast(leftDrive);
+	// brakeCoast(rightDrive);
+
+	// brakeStop(cascade);
+	// brakeStop(toggle);
+
 	// onePinAuto();
-	// pidTester();
-	leftSideAuto();
+	pidTester();
+	// pinnacleLeftSide();
+	// pinnacleRightSide();
+	// pinnacleSkills();
+	// overrideSkills();
+	// overrideClose();
+	// overrideFar();
 
 	dlib::Pose2d pose = robot.odom.get_position();
 	pros::lcd::print(0,"x: %f", pose.x.in(inches));
@@ -894,9 +1776,9 @@ void opcontrol() {
 		// piston claw toggle
 		if (master.get_digital(pros::E_CONTROLLER_DIGITAL_R2)) {
 			if (clawToggle) {
-				pistonClaw.set_value(HIGH); // close claw
+				pistonClaw.set_value(HIGH); // open claw
 			} else {
-				pistonClaw.set_value(LOW); // open claw
+				pistonClaw.set_value(LOW); // close claw
 			}
 			
 			clawToggle = !clawToggle;
@@ -915,9 +1797,9 @@ void opcontrol() {
 			}
 		} else if (master.get_digital(pros::E_CONTROLLER_DIGITAL_L1)) { // cascade down
 			if (cascadeRotation.get_position() >= 2000 && safeCascade) { // wont let cascade down if already at lowest point
-				cascade.move(-80); // not full power so it retains the speed it goes up with and doesnt destring
+				cascade.move(-127);
 			} else if (!safeCascade) {
-				cascade.move(-80);
+				cascade.move(-127);
 
 			} else {
 				brakeStop(cascade);
@@ -927,15 +1809,61 @@ void opcontrol() {
 		}
 		
 
-		if (master.get_digital(pros::E_CONTROLLER_DIGITAL_RIGHT)) {
+		if (master.get_digital(pros::E_CONTROLLER_DIGITAL_UP)) { // turns off cascade limiter in case of emergency
 			safeCascade = !safeCascade;
-			pros::delay(250);
+			pros::delay(150);
 		}
+		
+		if (master.get_digital(pros::E_CONTROLLER_DIGITAL_LEFT)) { // turns left 90 degrees
+			robot.turn_with_pid(imu.get_heading() - degrees(90));
+		}
+
+		if (master.get_digital(pros::E_CONTROLLER_DIGITAL_RIGHT)) { // turns right 90 degrees
+			robot.turn_with_pid(imu.get_heading() + degrees(90));
+		}
+
+		// if (master.get_digital(pros::E_CONTROLLER_DIGITAL_DOWN)) {
+		// 	if (cascadeRotation.get_position() > 1000) {
+		// 		cascade.move(127);
+		// 	} else {
+		// 		brakeStop(cascade);
+		// 	}
+		// }
+
+		if (master.get_digital(pros::E_CONTROLLER_DIGITAL_DOWN)) {
+			robot.move_with_ffwd(-13);
+		}
+		
+		// toggle
+		if (master.get_digital(pros::E_CONTROLLER_DIGITAL_A)) {
+			toggle.move(127);
+		} else {
+			brakeStop(toggle);
+		}
+
+		// toggle color sort
+		// if (master.get_digital(pros::E_CONTROLLER_DIGITAL_X)) {
+			
+		// }
+
+		// auto grab
+		// if (master.get_digital(pros::E_CONTROLLER_DIGITAL_L2)) {
+		// 	if (clawDistance.get() < 75) {
+		// 		pistonClaw.set_value(LOW); // close claw
+		// 		clawToggle = true;
+		// 	}
+		// 	// pros::delay(10);
+		// }
 
 		// auto score
 		// if (master.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_X)) {
 		// 	autoScore(clawToggle);
 		// }
+
+		// first three pins in code auto
+		if (master.get_digital(pros::E_CONTROLLER_DIGITAL_Y)) {
+			skillStarter();
+		}
 
 		// arcade movement
 		robot.chassis.arcade(power, turn);
